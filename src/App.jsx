@@ -4,6 +4,7 @@ import Header from './components/Header';
 import AuthModal from './components/AuthModal';
 import JoinPage from './pages/JoinPage';
 import ProfilePage from './pages/ProfilePage';
+import CreateQuiz from './pages/CreateQuiz';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -36,11 +37,11 @@ export default function App() {
           <JoinPage user={user} onOpenAuth={() => setIsAuthOpen(true)} />
         )}
         {activeTab === 'create' && (
-          <div className="flex-1 flex items-center justify-center p-4">
-            <div className="bg-white p-8 rounded-2xl border border-[#E1E3E6]">
-              <h2 className="text-lg font-bold">Конструктор квиза</h2>
-            </div>
-          </div>
+          <CreateQuiz
+            user={user}
+            onOpenAuth={() => setIsAuthOpen(true)}
+            setActiveTab={setActiveTab}
+          />
         )}
         {activeTab === 'profile' && (
           <ProfilePage 
