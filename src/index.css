@@ -16,7 +16,7 @@
   --color-vk-blue-light: #E5F2FF;
   --color-vk-bg: #EBEDF0;
   --color-vk-card: #FFFFFF;
-  --color-[#000000]: #000000;
+  --color-vk-black: #000000;
   --color-vk-text-sub: #818C99;
   --color-vk-border: #E1E3E6;
 }
@@ -25,7 +25,7 @@ body {
   margin: 0;
   padding: 0;
   background-color: var(--color-vk-bg);
-  color: var(--color-[#000000]);
+  color: var(--color-vk-black);
   font-family: var(--font-vksans);
   -webkit-font-smoothing: antialiased;
 }
