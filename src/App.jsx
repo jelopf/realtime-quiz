@@ -8,7 +8,17 @@ import CreateQuiz from './pages/CreateQuiz';
 
 export default function App() {
   const [user, setUser] = useState(null);
-  const [activeTab, setActiveTab] = useState('join'); // 'join', 'create', 'profile'
+  
+  // Читаем сохраненную вкладку из localStorage (или по умолчанию 'join')
+  const [activeTab, setActiveTab] = useState(() => {
+    return localStorage.getItem('activeTab') || 'join';
+  });
+
+  // Сохраняем активную вкладку при её изменении
+  useEffect(() => {
+    localStorage.setItem('activeTab', activeTab);
+  }, [activeTab]);
+
   const [isAuthOpen, setIsAuthOpen] = useState(false);
 
   useEffect(() => {
