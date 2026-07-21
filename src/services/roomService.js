@@ -189,4 +189,66 @@ export const roomService = {
     }
     return data;
   },
+
+  /**
+   * Начать игру (перевести комнату в статус 'playing')
+   */
+  async startGame(roomId, firstQuestionId) {
+    if (!roomId) return;
+    const { error } = await supabase
+      .from('rooms')
+      .update({
+        status: 'playing',
+        current_question_id: firstQuestionId || null,
+      })
+      .eq('id', roomId);
+
+    if (error) {
+      console.error('Ошибка при запуске игры:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Получить вопросы викторины по quiz_id в правильном порядке
+   */
+  async getQuizQuestions(quizId) {
+    if (!quizId) return [];
+    const { data, error } = await supabase
+      .from('questions')
+      .select('*')
+      .eq('quiz_id', quizId)
+      .order('order_number', { ascending: true });
+
+    if (error) {
+      console.error('Ошибка загрузки вопросов:', error);
+      throw error;
+    }
+    return data || [];
+  },
+
+  /**
+   * Подписка на обновление данных комнаты
+   */
+  subscribeToRoom(roomId, onRoomUpdate) {
+    const channel = supabase
+      .channel(`room_data_channel_${roomId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'rooms',
+          filter: `id=eq.${roomId}`,
+        },
+        (payload) => {
+          if (payload.new) {
+            onRoomUpdate(payload.new);
+          }
+        }
+      )
+      .subscribe();
+
+    return channel;
+  },
 };

@@ -111,11 +111,24 @@ export default function HostLobbyPage({ room, onStartGame, onCancel }) {
           Отменить
         </button>
         <button
-          onClick={() => onStartGame(room.id)}
-          disabled={participants.length === 0}
-          className="flex-1 bg-[#0077FF] hover:bg-[#0066CC] disabled:opacity-50 text-white text-sm font-medium py-3.5 rounded-xl transition-all cursor-pointer text-center"
-        >
-          Начать игру
+            onClick={async () => {
+                try {
+                // 1. Загружаем вопросы, чтобы узнать ID первого
+                const questions = await roomService.getQuizQuestions(room.quiz_id);
+                const firstQuestionId = questions[0]?.id || null;
+
+                // 2. Стартуем с правильным статусом 'playing'
+                await roomService.startGame(room.id, firstQuestionId);
+                onStartGame(room.id);
+                } catch (e) {
+                console.error('Ошибка старта:', e);
+                alert(`Ошибка при запуске игры: ${e.message || 'Проверьте RLS политики Supabase'}`);
+                }
+            }}
+            disabled={participants.length === 0}
+            className="flex-1 bg-[#0077FF] hover:bg-[#0066CC] disabled:opacity-50 text-white text-sm font-medium py-3.5 rounded-xl transition-all cursor-pointer text-center"
+            >
+            Начать игру
         </button>
       </div>
     </div>

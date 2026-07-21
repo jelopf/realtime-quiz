@@ -1,54 +1,100 @@
 import React, { useState, useEffect } from 'react';
+import { supabase } from '../supabaseClient';
 import { roomService } from '../services/roomService';
 
-export default function PlayerLobbyPage({ room, player, onLeave }) {
+export default function PlayerLobbyPage({ room, player, onGameStarted, onLeave }) {
   const [participants, setParticipants] = useState([]);
 
+  // 1. Загрузка и подписка на список участников
   useEffect(() => {
     if (!room?.id) return;
 
-    async function initLobby() {
+    async function loadParticipants() {
       try {
-        const currentRoom = await roomService.getRoomById(room.id);
-        if (!currentRoom || currentRoom.status === 'cancelled') {
-          alert('Комната больше недоступна');
-          onLeave();
-          return;
-        }
-
         const data = await roomService.getParticipants(room.id);
         setParticipants(data);
-      } catch (err) {
-        console.error('Ошибка инициализации комнаты:', err);
+      } catch (e) {
+        console.error('Ошибка загрузки участников:', e);
       }
     }
 
-    initLobby();
+    loadParticipants();
 
-    const participantsSub = roomService.subscribeToParticipants(
-      room.id,
-      (updatedList) => {
-        setParticipants(updatedList);
-      }
-    );
-
-    const roomSub = roomService.subscribeToRoomStatus(
-      room.id,
-      (status) => {
-        if (status === 'cancelled') {
-          alert('Хост отменил викторину');
-          onLeave();
+    // Подписка на добавление/удаление участников в режиме реального времени
+    const participantsChannel = supabase
+      .channel(`player_lobby_participants_${room.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'participants',
+          filter: `room_id=eq.${room.id}`,
+        },
+        () => {
+          loadParticipants();
         }
-      }
-    );
+      )
+      .subscribe();
 
     return () => {
-      participantsSub.unsubscribe();
-      roomSub.unsubscribe();
+      supabase.removeChannel(participantsChannel);
     };
   }, [room?.id]);
 
-  // Только ЯВНЫЙ выход по кнопке
+  // 2. Проверка статуса комнаты (старт игры / отмена)
+  useEffect(() => {
+    if (!room?.id) return;
+
+    // Регулярная проверка каждые 2 секунды
+    const interval = setInterval(async () => {
+      const { data } = await supabase
+        .from('rooms')
+        .select('status')
+        .eq('id', room.id)
+        .single();
+
+      if (data?.status === 'playing') {
+        clearInterval(interval);
+        onGameStarted?.();
+      } else if (data?.status === 'cancelled') {
+        clearInterval(interval);
+        alert('Хост отменил викторину');
+        onLeave();
+      }
+    }, 2000);
+
+    // Мгновенная подписка через Supabase Realtime
+    const statusChannel = supabase
+      .channel(`player_lobby_status_${room.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'rooms',
+          filter: `id=eq.${room.id}`,
+        },
+        (payload) => {
+          if (payload.new?.status === 'playing') {
+            clearInterval(interval);
+            onGameStarted?.();
+          } else if (payload.new?.status === 'cancelled') {
+            clearInterval(interval);
+            alert('Хост отменил викторину');
+            onLeave();
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      clearInterval(interval);
+      supabase.removeChannel(statusChannel);
+    };
+  }, [room?.id, onGameStarted, onLeave]);
+
+  // Выход по кнопке
   const handleLeave = async () => {
     if (player?.id) {
       await roomService.leaveRoom(player.id);

@@ -8,10 +8,15 @@ import CreateQuiz from './pages/CreateQuiz';
 import HostLobbyPage from './pages/HostLobbyPage';
 import PlayerLobbyPage from './pages/PlayerLobbyPage';
 
+// 1. Импортируем новые страницы игры
+import HostGamePage from './pages/HostGamePage';
+import PlayerGamePage from './pages/PlayerGamePage';
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
 
+  // Состояние текущего игрока
   const [currentPlayer, setCurrentPlayer] = useState(() => {
     try {
       const saved = sessionStorage.getItem('currentPlayer');
@@ -21,6 +26,7 @@ export default function App() {
     }
   });
 
+  // Состояние активной комнаты
   const [activeRoom, setActiveRoom] = useState(() => {
     try {
       const saved = sessionStorage.getItem('activeRoom');
@@ -30,6 +36,7 @@ export default function App() {
     }
   });
 
+  // 2. Восстановление вкладки (добавили host_game и player_game)
   const [activeTab, setActiveTab] = useState(() => {
     const savedTab = localStorage.getItem('activeTab');
     const savedRoom = sessionStorage.getItem('activeRoom');
@@ -37,26 +44,30 @@ export default function App() {
     if (savedRoom) {
       if (savedTab === 'host_lobby') return 'host_lobby';
       if (savedTab === 'player_lobby') return 'player_lobby';
+      if (savedTab === 'host_game') return 'host_game';
+      if (savedTab === 'player_game') return 'player_game';
     }
 
     return savedTab || 'join';
   });
 
+  // Переключение вкладок через меню
   const handleTabChange = (newTab) => {
-    if (activeTab === 'player_lobby' && newTab !== 'player_lobby') {
+    // Если игрок/хост уходит с экранов игры или лобби через меню — сбрасываем сессию
+    const inGameOrLobby = ['player_lobby', 'host_lobby', 'player_game', 'host_game'].includes(activeTab);
+    const goingOutside = !['player_lobby', 'host_lobby', 'player_game', 'host_game'].includes(newTab);
+
+    if (inGameOrLobby && goingOutside) {
       sessionStorage.removeItem('activeRoom');
       sessionStorage.removeItem('currentPlayer');
       setActiveRoom(null);
       setCurrentPlayer(null);
     }
-    if (activeTab === 'host_lobby' && newTab !== 'host_lobby') {
-      sessionStorage.removeItem('activeRoom');
-      setActiveRoom(null);
-    }
 
     setActiveTab(newTab);
   };
 
+  // Эффекты сохранения состояния
   useEffect(() => {
     localStorage.setItem('activeTab', activeTab);
   }, [activeTab]);
@@ -77,6 +88,7 @@ export default function App() {
     }
   }, [activeRoom]);
 
+  // Авторизация Supabase
   const [isAuthOpen, setIsAuthOpen] = useState(false);
 
   useEffect(() => {
@@ -117,11 +129,13 @@ export default function App() {
           />
         )}
 
+        {/* Лобби игрока */}
         {activeTab === 'player_lobby' && (
           activeRoom && currentPlayer ? (
             <PlayerLobbyPage
               room={activeRoom}
               player={currentPlayer}
+              onGameStarted={() => setActiveTab('player_game')} // <- ОБЯЗАТЕЛЬНО ДОЛЖНО БЫТЬ
               onLeave={() => {
                 sessionStorage.removeItem('activeRoom');
                 sessionStorage.removeItem('currentPlayer');
@@ -133,7 +147,7 @@ export default function App() {
           ) : (
             <div className="flex-1 flex items-center justify-center p-4">
               <div className="text-center">
-                <p className="text-gray-500 mb-4">Вы вышли из комнаты</p>
+                <p className="text-gray-500 mb-4">Сессия не найдена</p>
                 <button
                   onClick={() => setActiveTab('join')}
                   className="bg-[#0077FF] text-white px-4 py-2 rounded-xl font-medium"
@@ -141,6 +155,20 @@ export default function App() {
                   Перейти к входу
                 </button>
               </div>
+            </div>
+          )
+        )}
+
+        {/* Экран игры для игрока */}
+        {activeTab === 'player_game' && (
+          activeRoom && currentPlayer ? (
+            <PlayerGamePage
+              room={activeRoom}
+              player={currentPlayer}
+            />
+          ) : (
+            <div className="flex-1 flex items-center justify-center p-4">
+              <p className="text-gray-500">Игра завершена или недоступна</p>
             </div>
           )
         )}
@@ -171,6 +199,7 @@ export default function App() {
           )
         )}
 
+        {/* Лобби хоста */}
         {activeTab === 'host_lobby' && (
           activeRoom ? (
             <HostLobbyPage
@@ -180,9 +209,7 @@ export default function App() {
                 setActiveRoom(null);
                 setActiveTab('profile');
               }}
-              onStartGame={(roomId) =>
-                alert(`Запуск вопросов для комнаты ${roomId}!`)
-              }
+              onStartGame={() => setActiveTab('host_game')}
             />
           ) : (
             <div className="flex-1 flex items-center justify-center p-4">
@@ -195,6 +222,24 @@ export default function App() {
                   В профиль
                 </button>
               </div>
+            </div>
+          )
+        )}
+
+        {/* Экран игры для хоста */}
+        {activeTab === 'host_game' && (
+          activeRoom ? (
+            <HostGamePage
+              room={activeRoom}
+              onFinishGame={() => {
+                sessionStorage.removeItem('activeRoom');
+                setActiveRoom(null);
+                setActiveTab('profile');
+              }}
+            />
+          ) : (
+            <div className="flex-1 flex items-center justify-center p-4">
+              <p className="text-gray-500">Игра завершена</p>
             </div>
           )
         )}
