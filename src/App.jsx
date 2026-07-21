@@ -5,10 +5,13 @@ import AuthModal from './components/AuthModal';
 import JoinPage from './pages/JoinPage';
 import ProfilePage from './pages/ProfilePage';
 import CreateQuiz from './pages/CreateQuiz';
+import HostLobbyPage from './pages/HostLobbyPage';
 
 export default function App() {
   const [user, setUser] = useState(null);
-  
+
+  const [activeRoom, setActiveRoom] = useState(null);
+
   // Читаем сохраненную вкладку из localStorage (или по умолчанию 'join')
   const [activeTab, setActiveTab] = useState(() => {
     return localStorage.getItem('activeTab') || 'join';
@@ -46,6 +49,7 @@ export default function App() {
         {activeTab === 'join' && (
           <JoinPage user={user} onOpenAuth={() => setIsAuthOpen(true)} />
         )}
+
         {activeTab === 'create' && (
           <CreateQuiz
             user={user}
@@ -53,11 +57,24 @@ export default function App() {
             setActiveTab={setActiveTab}
           />
         )}
+
         {activeTab === 'profile' && (
-          <ProfilePage 
-            user={user} 
-            onOpenAuth={() => setIsAuthOpen(true)} 
-            setActiveTab={setActiveTab} 
+          <ProfilePage
+            user={user}
+            onOpenAuth={() => setIsAuthOpen(true)}
+            setActiveTab={setActiveTab}
+            onRoomCreated={(room) => {
+              setActiveRoom(room);
+              setActiveTab('host_lobby');
+            }}
+          />
+        )}
+
+        {activeTab === 'host_lobby' && activeRoom && (
+          <HostLobbyPage
+            room={activeRoom}
+            onCancel={() => setActiveTab('profile')}
+            onStartGame={(roomId) => alert(`Запуск вопросов для комнаты ${roomId}!`)}
           />
         )}
       </main>

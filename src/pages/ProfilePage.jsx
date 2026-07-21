@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../supabaseClient';
+import { roomService } from '../services/roomService';
 
-export default function ProfilePage({ user, onOpenAuth, setActiveTab }) {
+export default function ProfilePage({ user, onOpenAuth, setActiveTab, onRoomCreated }) {
   const [myQuizzes, setMyQuizzes] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -55,9 +56,23 @@ export default function ProfilePage({ user, onOpenAuth, setActiveTab }) {
     await supabase.auth.signOut();
   };
 
-  // Заглушка для будущего запуска комнаты
-  const handleStartGame = (quizId) => {
-    alert(`Запуск игры для квиза ID: ${quizId}`);
+  const [startingQuizId, setStartingQuizId] = useState(null);
+
+  const handleStartGame = async (quizId) => {
+    setStartingQuizId(quizId);
+    try {
+      // Создаем комнату
+      const room = await roomService.createRoom(quizId);
+
+      if (onRoomCreated) {
+        onRoomCreated(room);
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Не удалось создать комнату: ' + (err.message || 'Ошибка базы данных'));
+    } finally {
+      setStartingQuizId(null);
+    }
   };
 
   return (
@@ -124,9 +139,10 @@ export default function ProfilePage({ user, onOpenAuth, setActiveTab }) {
                     </div>
                     <button
                       onClick={() => handleStartGame(quiz.id)}
-                      className="bg-[#0077FF] hover:bg-[#0066CC] text-white text-xs font-medium px-3.5 py-2 rounded-lg transition-all cursor-pointer shrink-0"
+                      disabled={startingQuizId === quiz.id}
+                      className="bg-[#0077FF] hover:bg-[#0066CC] disabled:opacity-50 text-white text-xs font-medium px-3.5 py-2 rounded-lg transition-all cursor-pointer shrink-0"
                     >
-                      Запустить игру
+                      {startingQuizId === quiz.id ? 'Создание...' : 'Запустить игру'}
                     </button>
                   </div>
                 ))}
