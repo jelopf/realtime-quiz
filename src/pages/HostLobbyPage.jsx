@@ -8,7 +8,6 @@ export default function HostLobbyPage({ room, onStartGame, onCancel }) {
   useEffect(() => {
     if (!room?.id) return;
 
-    // Загружаем уже подключенных игроков
     async function loadInitialData() {
       try {
         const data = await roomService.getParticipants(room.id);
@@ -22,16 +21,45 @@ export default function HostLobbyPage({ room, onStartGame, onCancel }) {
 
     loadInitialData();
 
-    // Подписываемся на подключение новых игроков
-    const subscription = roomService.subscribeToParticipants(room.id, (newParticipant) => {
-      setParticipants((prev) => [...prev, newParticipant]);
-    });
+    const subscription = roomService.subscribeToParticipants(
+      room.id,
+      (updatedList) => {
+        setParticipants(updatedList);
+      }
+    );
 
-    // Отписываемся при выходе с экрана
+    const handleBeforeUnload = () => {
+      sessionStorage.setItem('host_reloading', 'true');
+    };
+
+    const handleUnload = () => {
+      const isReload = sessionStorage.getItem('host_reloading');
+      if (!isReload && room?.id) {
+        roomService.cancelRoomBeacon(room.id);
+      }
+    };
+
+    sessionStorage.removeItem('host_reloading');
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handleUnload);
+
     return () => {
       subscription.unsubscribe();
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handleUnload);
     };
   }, [room?.id]);
+
+  const handleCancel = async () => {
+    try {
+      await roomService.cancelRoom(room.id);
+    } catch (err) {
+      console.error('Ошибка при отмене комнаты:', err);
+    } finally {
+      onCancel();
+    }
+  };
 
   return (
     <div className="flex-1 max-w-3xl w-full mx-auto p-4 md:p-6 flex flex-col justify-between space-y-6">
@@ -77,7 +105,7 @@ export default function HostLobbyPage({ room, onStartGame, onCancel }) {
       {/* Кнопки управления */}
       <div className="flex items-center gap-3 pt-4">
         <button
-          onClick={onCancel}
+          onClick={handleCancel}
           className="flex-1 bg-[#F5F5F7] hover:bg-[#E1E3E6] text-[#000000] text-sm font-medium py-3.5 rounded-xl transition-all cursor-pointer text-center"
         >
           Отменить

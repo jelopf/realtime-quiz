@@ -7,36 +7,64 @@ export default function PlayerLobbyPage({ room, player, onLeave }) {
   useEffect(() => {
     if (!room?.id) return;
 
-    // 1. Загружаем уже подключенных игроков
-    async function loadParticipants() {
+    async function initLobby() {
       try {
+        const currentRoom = await roomService.getRoomById(room.id);
+        if (!currentRoom || currentRoom.status === 'cancelled') {
+          alert('Комната больше недоступна');
+          onLeave();
+          return;
+        }
+
         const data = await roomService.getParticipants(room.id);
         setParticipants(data);
       } catch (err) {
-        console.error('Ошибка загрузки участников:', err);
+        console.error('Ошибка инициализации комнаты:', err);
       }
     }
 
-    loadParticipants();
+    initLobby();
 
-    // 2. Подписываемся на подключение новых участников в реальном времени
-    const subscription = roomService.subscribeToParticipants(room.id, (newParticipant) => {
-      setParticipants((prev) => [...prev, newParticipant]);
-    });
+    const participantsSub = roomService.subscribeToParticipants(
+      room.id,
+      (updatedList) => {
+        setParticipants(updatedList);
+      }
+    );
+
+    const roomSub = roomService.subscribeToRoomStatus(
+      room.id,
+      (status) => {
+        if (status === 'cancelled') {
+          alert('Хост отменил викторину');
+          onLeave();
+        }
+      }
+    );
 
     return () => {
-      subscription.unsubscribe();
+      participantsSub.unsubscribe();
+      roomSub.unsubscribe();
     };
   }, [room?.id]);
+
+  // Только ЯВНЫЙ выход по кнопке
+  const handleLeave = async () => {
+    if (player?.id) {
+      await roomService.leaveRoom(player.id);
+    }
+    onLeave();
+  };
 
   return (
     <div className="flex-1 max-w-3xl w-full mx-auto p-4 md:p-6 flex flex-col justify-between space-y-6">
       <div className="space-y-6 text-center">
-        {/* Приветственный блок в стиле карточки PIN-кода хоста */}
         <div className="bg-white border border-[#E1E3E6] rounded-2xl p-8 shadow-xs">
           <h1 className="text-3xl md:text-4xl text-[#000000] tracking-tight">
             <span className="font-normal">Привет, </span>
-            <span className="text-3xl md:text-4xl font-bold text-[#000000] tracking-tight">{player.nickname}</span>
+            <span className="text-3xl md:text-4xl font-bold text-[#000000] tracking-tight">
+              {player?.nickname}
+            </span>
             <span className="font-normal">!</span>
           </h1>
           <p className="text-sm font-medium text-[#818C99] mt-3.5">
@@ -44,7 +72,6 @@ export default function PlayerLobbyPage({ room, player, onLeave }) {
           </p>
         </div>
 
-        {/* Список участников */}
         <div className="bg-white border border-[#E1E3E6] rounded-2xl p-6 shadow-xs text-left">
           <div className="flex items-center justify-between mb-4 border-b border-[#E1E3E6] pb-3">
             <h2 className="font-bold text-lg text-[#000000]">
@@ -54,7 +81,7 @@ export default function PlayerLobbyPage({ room, player, onLeave }) {
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-60 overflow-y-auto pr-1">
             {participants.map((p) => {
-              const isCurrentPlayer = p.id === player.id;
+              const isCurrentPlayer = p.id === player?.id;
               return (
                 <div
                   key={p.id}
@@ -72,10 +99,9 @@ export default function PlayerLobbyPage({ room, player, onLeave }) {
         </div>
       </div>
 
-      {/* Кнопка выхода */}
       <div className="pt-4">
         <button
-          onClick={onLeave}
+          onClick={handleLeave}
           className="w-full bg-[#F5F5F7] border border-[#E1E3E6] text-[#333333] hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-sm font-medium py-3.5 rounded-xl transition-all cursor-pointer text-center"
         >
           Покинуть комнату

@@ -1,24 +1,13 @@
 import { supabase } from '../supabaseClient';
 
-/**
- * Сервис для работы с игровыми комнатами (Rooms)
- */
 export const roomService = {
-  /**
-   * Генерация 6-значного уникального PIN-кода для комнаты
-   */
   generateRoomCode() {
     return Math.floor(100000 + Math.random() * 900000).toString();
   },
 
-  /**
-   * Создание новой игровой комнаты для квиза
-   * @param {string} quizId - ID квиза
-   */
   async createRoom(quizId) {
     const roomCode = this.generateRoomCode();
 
-    // Соответствует колонкам: quiz_id, room_code, status
     const { data: room, error } = await supabase
       .from('rooms')
       .insert([
@@ -39,9 +28,6 @@ export const roomService = {
     return room;
   },
 
-  /**
-   * Получить текущих участников комнаты
-   */
   async getParticipants(roomId) {
     const { data, error } = await supabase
       .from('participants')
@@ -53,22 +39,20 @@ export const roomService = {
     return data || [];
   },
 
-  /**
-   * Подписка на добавление новых участников в реальном времени
-   */
-  subscribeToParticipants(roomId, onNewParticipant) {
+  subscribeToParticipants(roomId, onParticipantsChange) {
     const channel = supabase
-      .channel(`room_participants_${roomId}`)
+      .channel(`participants_channel_${roomId}`)
       .on(
         'postgres_changes',
         {
-          event: 'INSERT',
+          event: '*',
           schema: 'public',
           table: 'participants',
           filter: `room_id=eq.${roomId}`,
         },
-        (payload) => {
-          onNewParticipant(payload.new);
+        async () => {
+          const freshList = await this.getParticipants(roomId);
+          onParticipantsChange(freshList);
         }
       )
       .subscribe();
@@ -76,9 +60,91 @@ export const roomService = {
     return channel;
   },
 
-  /**
-   * Найти активную комнату по 6-значному коду
-   */
+  subscribeToRoomStatus(roomId, onStatusChange) {
+    const channel = supabase
+      .channel(`room_status_channel_${roomId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'rooms',
+          filter: `id=eq.${roomId}`,
+        },
+        (payload) => {
+          if (payload.new && payload.new.status) {
+            onStatusChange(payload.new.status);
+          }
+        }
+      )
+      .subscribe();
+
+    return channel;
+  },
+
+  async leaveRoom(participantId) {
+    if (!participantId) return;
+    const { error } = await supabase
+      .from('participants')
+      .delete()
+      .eq('id', participantId);
+
+    if (error) console.error('Ошибка при удалении участника:', error);
+  },
+
+  leaveRoomBeacon(participantId) {
+    if (!participantId) return;
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+    const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+    if (!supabaseUrl || !supabaseKey) return;
+
+    const url = `${supabaseUrl}/rest/v1/participants?id=eq.${participantId}`;
+
+    fetch(url, {
+      method: 'DELETE',
+      headers: {
+        'apikey': supabaseKey,
+        'Authorization': `Bearer ${supabaseKey}`,
+      },
+      keepalive: true,
+    }).catch(() => {});
+  },
+
+  async cancelRoom(roomId) {
+    if (!roomId) return;
+    const { error } = await supabase
+      .from('rooms')
+      .update({ status: 'cancelled' })
+      .eq('id', roomId);
+
+    if (error) {
+      console.error('Ошибка отмены комнаты:', error);
+      throw error;
+    }
+  },
+
+  cancelRoomBeacon(roomId) {
+    if (!roomId) return;
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+    const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+    if (!supabaseUrl || !supabaseKey) return;
+
+    const url = `${supabaseUrl}/rest/v1/rooms?id=eq.${roomId}`;
+
+    fetch(url, {
+      method: 'PATCH',
+      headers: {
+        'apikey': supabaseKey,
+        'Authorization': `Bearer ${supabaseKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ status: 'cancelled' }),
+      keepalive: true,
+    }).catch(() => {});
+  },
+
   async getRoomByCode(code) {
     const { data, error } = await supabase
       .from('rooms')
@@ -93,9 +159,6 @@ export const roomService = {
     return data;
   },
 
-  /**
-   * Присоединиться к комнате
-   */
   async joinRoom(roomId, nickname) {
     const { data, error } = await supabase
       .from('participants')
@@ -109,6 +172,21 @@ export const roomService = {
       .single();
 
     if (error) throw error;
+    return data;
+  },
+
+  async getRoomById(roomId) {
+    if (!roomId) return null;
+    const { data, error } = await supabase
+      .from('rooms')
+      .select('*')
+      .eq('id', roomId)
+      .maybeSingle();
+
+    if (error) {
+      console.error('Ошибка получения комнаты по ID:', error);
+      return null;
+    }
     return data;
   },
 };

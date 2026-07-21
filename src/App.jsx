@@ -10,47 +10,57 @@ import PlayerLobbyPage from './pages/PlayerLobbyPage';
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
-  // 1. Восстанавливаем данные игрока/хоста из sessionStorage при загрузке
   const [currentPlayer, setCurrentPlayer] = useState(() => {
     try {
       const saved = sessionStorage.getItem('currentPlayer');
       return saved ? JSON.parse(saved) : null;
     } catch (e) {
-      console.error('Ошибка парсинга currentPlayer:', e);
       return null;
     }
   });
 
-  // 2. Восстанавливаем активную комнату из sessionStorage при загрузке
   const [activeRoom, setActiveRoom] = useState(() => {
     try {
       const saved = sessionStorage.getItem('activeRoom');
       return saved ? JSON.parse(saved) : null;
     } catch (e) {
-      console.error('Ошибка парсинга activeRoom:', e);
       return null;
     }
   });
 
-  // 3. Восстанавливаем вкладку (оставляем твой localStorage)
   const [activeTab, setActiveTab] = useState(() => {
-    // Небольшая доработка: если сохранены комната и игрок, принудительно открываем лобби
-    const savedPlayer = sessionStorage.getItem('currentPlayer');
+    const savedTab = localStorage.getItem('activeTab');
     const savedRoom = sessionStorage.getItem('activeRoom');
-    if (savedPlayer && savedRoom) return 'player_lobby';
-    
-    return localStorage.getItem('activeTab') || 'join';
+
+    if (savedRoom) {
+      if (savedTab === 'host_lobby') return 'host_lobby';
+      if (savedTab === 'player_lobby') return 'player_lobby';
+    }
+
+    return savedTab || 'join';
   });
 
-  // --- Эффекты для сохранения данных ---
+  const handleTabChange = (newTab) => {
+    if (activeTab === 'player_lobby' && newTab !== 'player_lobby') {
+      sessionStorage.removeItem('activeRoom');
+      sessionStorage.removeItem('currentPlayer');
+      setActiveRoom(null);
+      setCurrentPlayer(null);
+    }
+    if (activeTab === 'host_lobby' && newTab !== 'host_lobby') {
+      sessionStorage.removeItem('activeRoom');
+      setActiveRoom(null);
+    }
 
-  // Сохраняем вкладку (твой существующий эффект)
+    setActiveTab(newTab);
+  };
+
   useEffect(() => {
     localStorage.setItem('activeTab', activeTab);
   }, [activeTab]);
 
-  // Сохраняем currentPlayer в sessionStorage при изменении
   useEffect(() => {
     if (currentPlayer) {
       sessionStorage.setItem('currentPlayer', JSON.stringify(currentPlayer));
@@ -59,7 +69,6 @@ export default function App() {
     }
   }, [currentPlayer]);
 
-  // Сохраняем activeRoom в sessionStorage при изменении
   useEffect(() => {
     if (activeRoom) {
       sessionStorage.setItem('activeRoom', JSON.stringify(activeRoom));
@@ -68,18 +77,20 @@ export default function App() {
     }
   }, [activeRoom]);
 
-  // --- Оригинальная логика авторизации ---
-
   const [isAuthOpen, setIsAuthOpen] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setUser(session?.user ?? null);
+      setAuthLoading(false);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUser(session?.user ?? null);
+        setAuthLoading(false);
+      }
+    );
 
     return () => subscription.unsubscribe();
   }, []);
@@ -89,7 +100,7 @@ export default function App() {
       <Header
         user={user}
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleTabChange}
         onOpenAuth={() => setIsAuthOpen(true)}
       />
 
@@ -106,48 +117,86 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'player_lobby' && activeRoom && currentPlayer && (
-          <PlayerLobbyPage
-            room={activeRoom}
-            player={currentPlayer}
-            onLeave={() => {
-              setActiveRoom(null);
-              setCurrentPlayer(null);
-              setActiveTab('join');
-            }}
-          />
+        {activeTab === 'player_lobby' && (
+          activeRoom && currentPlayer ? (
+            <PlayerLobbyPage
+              room={activeRoom}
+              player={currentPlayer}
+              onLeave={() => {
+                sessionStorage.removeItem('activeRoom');
+                sessionStorage.removeItem('currentPlayer');
+                setActiveRoom(null);
+                setCurrentPlayer(null);
+                setActiveTab('join');
+              }}
+            />
+          ) : (
+            <div className="flex-1 flex items-center justify-center p-4">
+              <div className="text-center">
+                <p className="text-gray-500 mb-4">Вы вышли из комнаты</p>
+                <button
+                  onClick={() => setActiveTab('join')}
+                  className="bg-[#0077FF] text-white px-4 py-2 rounded-xl font-medium"
+                >
+                  Перейти к входу
+                </button>
+              </div>
+            </div>
+          )
         )}
 
         {activeTab === 'create' && (
           <CreateQuiz
             user={user}
             onOpenAuth={() => setIsAuthOpen(true)}
-            setActiveTab={setActiveTab}
+            setActiveTab={handleTabChange}
           />
         )}
 
         {activeTab === 'profile' && (
-          <ProfilePage
-            user={user}
-            onOpenAuth={() => setIsAuthOpen(true)}
-            setActiveTab={setActiveTab}
-            onRoomCreated={(room) => {
-              setActiveRoom(room);
-              setActiveTab('host_lobby');
-            }}
-          />
+          authLoading ? (
+            <div className="flex-1 flex items-center justify-center">
+              <span className="text-[#818C99] text-sm">Загрузка...</span>
+            </div>
+          ) : (
+            <ProfilePage
+              user={user}
+              onOpenAuth={() => setIsAuthOpen(true)}
+              setActiveTab={handleTabChange}
+              onRoomCreated={(room) => {
+                setActiveRoom(room);
+                setActiveTab('host_lobby');
+              }}
+            />
+          )
         )}
 
-        {activeTab === 'host_lobby' && activeRoom && (
-          <HostLobbyPage
-            room={activeRoom}
-            onCancel={() => {
-              setActiveRoom(null);
-              // Важно: currentPlayer не сбрасываем, так как хост залогинен
-              setActiveTab('profile');
-            }}
-            onStartGame={(roomId) => alert(`Запуск вопросов для комнаты ${roomId}!`)}
-          />
+        {activeTab === 'host_lobby' && (
+          activeRoom ? (
+            <HostLobbyPage
+              room={activeRoom}
+              onCancel={() => {
+                sessionStorage.removeItem('activeRoom');
+                setActiveRoom(null);
+                setActiveTab('profile');
+              }}
+              onStartGame={(roomId) =>
+                alert(`Запуск вопросов для комнаты ${roomId}!`)
+              }
+            />
+          ) : (
+            <div className="flex-1 flex items-center justify-center p-4">
+              <div className="text-center">
+                <p className="text-gray-500 mb-4">Сессия хоста завершена</p>
+                <button
+                  onClick={() => setActiveTab('profile')}
+                  className="bg-[#0077FF] text-white px-4 py-2 rounded-xl font-medium"
+                >
+                  В профиль
+                </button>
+              </div>
+            </div>
+          )
         )}
       </main>
 
