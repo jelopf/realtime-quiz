@@ -75,4 +75,40 @@ export const roomService = {
 
     return channel;
   },
+
+  /**
+   * Найти активную комнату по 6-значному коду
+   */
+  async getRoomByCode(code) {
+    const { data, error } = await supabase
+      .from('rooms')
+      .select('*')
+      .eq('room_code', code.trim())
+      .eq('status', 'waiting')
+      .single();
+
+    if (error) {
+      throw new Error('Комната не найдена или игра уже началась');
+    }
+    return data;
+  },
+
+  /**
+   * Присоединиться к комнате
+   */
+  async joinRoom(roomId, nickname) {
+    const { data, error } = await supabase
+      .from('participants')
+      .insert([
+        {
+          room_id: roomId,
+          nickname: nickname.trim(),
+        },
+      ])
+      .select()
+      .single();
+
+    if (error) throw error;
+    return data;
+  },
 };

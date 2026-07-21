@@ -6,21 +6,69 @@ import JoinPage from './pages/JoinPage';
 import ProfilePage from './pages/ProfilePage';
 import CreateQuiz from './pages/CreateQuiz';
 import HostLobbyPage from './pages/HostLobbyPage';
+import PlayerLobbyPage from './pages/PlayerLobbyPage';
 
 export default function App() {
   const [user, setUser] = useState(null);
 
-  const [activeRoom, setActiveRoom] = useState(null);
+  // 1. Восстанавливаем данные игрока/хоста из sessionStorage при загрузке
+  const [currentPlayer, setCurrentPlayer] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('currentPlayer');
+      return saved ? JSON.parse(saved) : null;
+    } catch (e) {
+      console.error('Ошибка парсинга currentPlayer:', e);
+      return null;
+    }
+  });
 
-  // Читаем сохраненную вкладку из localStorage (или по умолчанию 'join')
+  // 2. Восстанавливаем активную комнату из sessionStorage при загрузке
+  const [activeRoom, setActiveRoom] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('activeRoom');
+      return saved ? JSON.parse(saved) : null;
+    } catch (e) {
+      console.error('Ошибка парсинга activeRoom:', e);
+      return null;
+    }
+  });
+
+  // 3. Восстанавливаем вкладку (оставляем твой localStorage)
   const [activeTab, setActiveTab] = useState(() => {
+    // Небольшая доработка: если сохранены комната и игрок, принудительно открываем лобби
+    const savedPlayer = sessionStorage.getItem('currentPlayer');
+    const savedRoom = sessionStorage.getItem('activeRoom');
+    if (savedPlayer && savedRoom) return 'player_lobby';
+    
     return localStorage.getItem('activeTab') || 'join';
   });
 
-  // Сохраняем активную вкладку при её изменении
+  // --- Эффекты для сохранения данных ---
+
+  // Сохраняем вкладку (твой существующий эффект)
   useEffect(() => {
     localStorage.setItem('activeTab', activeTab);
   }, [activeTab]);
+
+  // Сохраняем currentPlayer в sessionStorage при изменении
+  useEffect(() => {
+    if (currentPlayer) {
+      sessionStorage.setItem('currentPlayer', JSON.stringify(currentPlayer));
+    } else {
+      sessionStorage.removeItem('currentPlayer');
+    }
+  }, [currentPlayer]);
+
+  // Сохраняем activeRoom в sessionStorage при изменении
+  useEffect(() => {
+    if (activeRoom) {
+      sessionStorage.setItem('activeRoom', JSON.stringify(activeRoom));
+    } else {
+      sessionStorage.removeItem('activeRoom');
+    }
+  }, [activeRoom]);
+
+  // --- Оригинальная логика авторизации ---
 
   const [isAuthOpen, setIsAuthOpen] = useState(false);
 
@@ -47,7 +95,27 @@ export default function App() {
 
       <main className="flex-1 flex flex-col">
         {activeTab === 'join' && (
-          <JoinPage user={user} onOpenAuth={() => setIsAuthOpen(true)} />
+          <JoinPage
+            user={user}
+            onOpenAuth={() => setIsAuthOpen(true)}
+            onJoinedRoom={(room, participant) => {
+              setActiveRoom(room);
+              setCurrentPlayer(participant);
+              setActiveTab('player_lobby');
+            }}
+          />
+        )}
+
+        {activeTab === 'player_lobby' && activeRoom && currentPlayer && (
+          <PlayerLobbyPage
+            room={activeRoom}
+            player={currentPlayer}
+            onLeave={() => {
+              setActiveRoom(null);
+              setCurrentPlayer(null);
+              setActiveTab('join');
+            }}
+          />
         )}
 
         {activeTab === 'create' && (
@@ -73,7 +141,11 @@ export default function App() {
         {activeTab === 'host_lobby' && activeRoom && (
           <HostLobbyPage
             room={activeRoom}
-            onCancel={() => setActiveTab('profile')}
+            onCancel={() => {
+              setActiveRoom(null);
+              // Важно: currentPlayer не сбрасываем, так как хост залогинен
+              setActiveTab('profile');
+            }}
             onStartGame={(roomId) => alert(`Запуск вопросов для комнаты ${roomId}!`)}
           />
         )}

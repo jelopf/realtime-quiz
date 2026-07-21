@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { supabase } from '../supabaseClient';
 
-export default function JoinPage({ user, onOpenAuth }) {
+export default function JoinPage({ user, onOpenAuth, onJoinedRoom }) {
   const [roomCode, setRoomCode] = useState('');
   const [nickname, setNickname] = useState('');
   const [error, setError] = useState('');
@@ -52,7 +52,9 @@ export default function JoinPage({ user, onOpenAuth }) {
       if (partError) {
         setError('Не удалось войти в комнату.');
       } else {
-        alert(`Успех! Вы вошли как ${participant.nickname} в комнату ${room.room_code}`);
+        if (onJoinedRoom) {
+          onJoinedRoom(room, participant);
+        }
       }
     } catch (err) {
       console.error(err);
@@ -112,7 +114,7 @@ export default function JoinPage({ user, onOpenAuth }) {
                 onClick={onOpenAuth}
                 className="text-[#0077FF] font-medium hover:underline ml-0.5 cursor-pointer"
               >
-                Войдите в аккаунт
+                Войти в аккаунт
               </button>
             </p>
           </div>
