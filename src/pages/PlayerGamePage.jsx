@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../supabaseClient';
 import { roomService } from '../services/roomService';
+import { useGameTimer } from '../hooks/useGameTimer';
 
 export default function PlayerGamePage({ room, player, onGameFinished }) {
   const [questions, setQuestions] = useState([]);
@@ -8,36 +9,48 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
   
   const [selectedAnswers, setSelectedAnswers] = useState([]);
   const [hasSubmitted, setHasSubmitted] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(30);
+  const [endsAt, setEndsAt] = useState(room?.question_active_until || null);
   const [loading, setLoading] = useState(true);
 
-  // 1. Загрузка вопросов при старте
+  const timeLeft = useGameTimer(endsAt);
+  const currentQuestion = questions[currentQuestionIndex];
+
   useEffect(() => {
-    async function loadData() {
+    async function loadInitialData() {
       try {
         const qData = await roomService.getQuizQuestions(room.quiz_id);
         setQuestions(qData);
 
-        if (room.current_question_id && qData.length > 0) {
-          const idx = qData.findIndex((q) => q.id === room.current_question_id);
-          if (idx !== -1) setCurrentQuestionIndex(idx);
+        const { data: currentRoom } = await supabase
+          .from('rooms')
+          .select('current_question_id, question_active_until')
+          .eq('id', room.id)
+          .single();
+
+        if (currentRoom) {
+          if (currentRoom.question_active_until) {
+            setEndsAt(currentRoom.question_active_until);
+          }
+          if (currentRoom.current_question_id && qData.length > 0) {
+            const idx = qData.findIndex((q) => q.id === currentRoom.current_question_id);
+            if (idx !== -1) setCurrentQuestionIndex(idx);
+          }
         }
       } catch (err) {
-        console.error('Ошибка загрузки вопросов:', err);
+        console.error('Ошибка первоначальной загрузки игрока:', err);
       } finally {
         setLoading(false);
       }
     }
 
-    loadData();
-  }, [room.quiz_id]);
+    loadInitialData();
+  }, [room.id, room.quiz_id]);
 
-  // 2. Подписка на изменение состояния комнаты (смена вопроса или конец игры)
   useEffect(() => {
     if (!room?.id) return;
 
     const channel = supabase
-      .channel(`player_room_${room.id}`)
+      .channel(`player_room_channel_${room.id}`)
       .on(
         'postgres_changes',
         {
@@ -54,13 +67,20 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
             return;
           }
 
-          if (updatedRoom.current_question_id && questions.length > 0) {
-            const idx = questions.findIndex((q) => q.id === updatedRoom.current_question_id);
-            if (idx !== -1 && idx !== currentQuestionIndex) {
-              setCurrentQuestionIndex(idx);
-              setSelectedAnswers([]);
-              setHasSubmitted(false);
-            }
+          if (updatedRoom.question_active_until) {
+            setEndsAt(updatedRoom.question_active_until);
+          }
+
+          if (updatedRoom.current_question_id) {
+            setQuestions((prevQuestions) => {
+              const idx = prevQuestions.findIndex((q) => q.id === updatedRoom.current_question_id);
+              if (idx !== -1) {
+                setCurrentQuestionIndex(idx);
+                setSelectedAnswers([]);
+                setHasSubmitted(false);
+              }
+              return prevQuestions;
+            });
           }
         }
       )
@@ -69,30 +89,28 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [room?.id, questions, currentQuestionIndex, onGameFinished]);
+  }, [room?.id, onGameFinished]);
 
-  const currentQuestion = questions[currentQuestionIndex];
-
-  // 3. Отсчет таймера для текущего вопроса
   useEffect(() => {
-    if (!currentQuestion) return;
+    if (!room?.id || !player?.id || !currentQuestion?.id) return;
 
-    const duration = currentQuestion.duration_seconds || 30;
-    setTimeLeft(duration);
+    async function checkExistingAnswer() {
+      const { data } = await supabase
+        .from('answers')
+        .select('*')
+        .eq('room_id', room.id)
+        .eq('participant_id', player.id)
+        .eq('question_id', currentQuestion.id)
+        .maybeSingle();
 
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          setHasSubmitted(true);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      if (data) {
+        setSelectedAnswers(data.selected_options || []);
+        setHasSubmitted(true);
+      }
+    }
 
-    return () => clearInterval(timer);
-  }, [currentQuestionIndex, currentQuestion]);
+    checkExistingAnswer();
+  }, [room?.id, player?.id, currentQuestion?.id]);
 
   if (loading) {
     return (
@@ -113,7 +131,6 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
   const isMultiple = currentQuestion.question_type?.includes('multiple');
   const options = Array.isArray(currentQuestion.options) ? currentQuestion.options : [];
 
-  // Выбор варианта ответа
   const handleSelectOption = (idx) => {
     if (hasSubmitted || timeLeft === 0) return;
 
@@ -128,9 +145,8 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
     }
   };
 
-  // Отправка ответа в БД
   const handleSubmit = async () => {
-    if (selectedAnswers.length === 0 || hasSubmitted) return;
+    if (selectedAnswers.length === 0 || hasSubmitted || timeLeft === 0) return;
     setHasSubmitted(true);
 
     try {
@@ -139,15 +155,16 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
         participant_id: player.id,
         question_id: currentQuestion.id,
         selected_options: selectedAnswers,
+        is_correct: false,
       });
     } catch (err) {
       console.error('Ошибка сохранения ответа:', err);
+      setHasSubmitted(false);
     }
   };
 
   return (
     <div className="flex-1 max-w-3xl w-full mx-auto p-4 md:p-6 flex flex-col justify-between space-y-6">
-      {/* Шапка с таймером */}
       <div className="space-y-4">
         <div className="flex justify-between items-center text-sm font-medium text-[#818C99]">
           <span>Вопрос {currentQuestionIndex + 1} из {questions.length}</span>
@@ -155,13 +172,12 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
           <div className={`px-3 py-1 rounded-full font-bold text-xs flex items-center space-x-1 ${
             timeLeft <= 5 ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-blue-50 text-[#0077FF]'
           }`}>
-            <span>⏱ {timeLeft} сек</span>
+            <span>{timeLeft} сек</span>
           </div>
 
           <span>Участник: {player?.nickname}</span>
         </div>
 
-        {/* Карточка вопроса */}
         <div className="bg-white border border-[#E1E3E6] rounded-2xl p-6 shadow-xs text-center space-y-4">
           {currentQuestion.image_url && (
             <div className="max-h-64 overflow-hidden rounded-xl flex items-center justify-center bg-[#F5F5F7]">
@@ -183,7 +199,6 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
         </div>
       </div>
 
-      {/* Варианты ответов */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {options.map((option, idx) => {
           const isSelected = selectedAnswers.includes(idx);
@@ -213,7 +228,6 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
         })}
       </div>
 
-      {/* Кнопка отправки ответа */}
       <div className="pt-2">
         {!hasSubmitted && timeLeft > 0 && (
           <button

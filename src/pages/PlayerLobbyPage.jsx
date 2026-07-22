@@ -5,7 +5,6 @@ import { roomService } from '../services/roomService';
 export default function PlayerLobbyPage({ room, player, onGameStarted, onLeave }) {
   const [participants, setParticipants] = useState([]);
 
-  // 1. Загрузка и подписка на список участников
   useEffect(() => {
     if (!room?.id) return;
 
@@ -20,7 +19,6 @@ export default function PlayerLobbyPage({ room, player, onGameStarted, onLeave }
 
     loadParticipants();
 
-    // Подписка на добавление/удаление участников в режиме реального времени
     const participantsChannel = supabase
       .channel(`player_lobby_participants_${room.id}`)
       .on(
@@ -42,11 +40,9 @@ export default function PlayerLobbyPage({ room, player, onGameStarted, onLeave }
     };
   }, [room?.id]);
 
-  // 2. Проверка статуса комнаты (старт игры / отмена)
   useEffect(() => {
     if (!room?.id) return;
 
-    // Регулярная проверка каждые 2 секунды
     const interval = setInterval(async () => {
       const { data } = await supabase
         .from('rooms')
@@ -64,7 +60,6 @@ export default function PlayerLobbyPage({ room, player, onGameStarted, onLeave }
       }
     }, 2000);
 
-    // Мгновенная подписка через Supabase Realtime
     const statusChannel = supabase
       .channel(`player_lobby_status_${room.id}`)
       .on(
@@ -94,7 +89,6 @@ export default function PlayerLobbyPage({ room, player, onGameStarted, onLeave }
     };
   }, [room?.id, onGameStarted, onLeave]);
 
-  // Выход по кнопке
   const handleLeave = async () => {
     if (player?.id) {
       await roomService.leaveRoom(player.id);

@@ -42,7 +42,6 @@ export default function CreateQuiz({ user, onOpenAuth, setActiveTab }) {
     );
   }
 
-  // --- Управление вопросами ---
   const addQuestion = () => {
     setQuestions([
       ...questions,
@@ -115,7 +114,6 @@ export default function CreateQuiz({ user, onOpenAuth, setActiveTab }) {
     return q.is_multiple ? 'text_multiple' : 'text_single';
   };
 
-  // --- Валидация и сохранение в Supabase ---
   const handleSaveQuiz = async (e) => {
     e.preventDefault();
     setError('');

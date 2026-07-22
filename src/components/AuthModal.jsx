@@ -16,7 +16,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
     setLoading(true);
 
     const cleanUsername = username.trim().toLowerCase();
-    // Превращаем логин в валидный email для Supabase Auth
+    // Логин в  email
     const fakeEmail = `${cleanUsername}@quiz.local`;
 
     try {

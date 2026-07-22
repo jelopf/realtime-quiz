@@ -6,7 +6,6 @@ export default function ProfilePage({ user, onOpenAuth, setActiveTab, onRoomCrea
   const [myQuizzes, setMyQuizzes] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Загрузка квизов пользователя из Supabase
   useEffect(() => {
     if (!user) return;
 
@@ -61,7 +60,6 @@ export default function ProfilePage({ user, onOpenAuth, setActiveTab, onRoomCrea
   const handleStartGame = async (quizId) => {
     setStartingQuizId(quizId);
     try {
-      // Создаем комнату
       const room = await roomService.createRoom(quizId);
 
       if (onRoomCreated) {

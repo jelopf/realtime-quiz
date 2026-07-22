@@ -113,11 +113,9 @@ export default function HostLobbyPage({ room, onStartGame, onCancel }) {
         <button
             onClick={async () => {
                 try {
-                // 1. Загружаем вопросы, чтобы узнать ID первого
                 const questions = await roomService.getQuizQuestions(room.quiz_id);
                 const firstQuestionId = questions[0]?.id || null;
 
-                // 2. Стартуем с правильным статусом 'playing'
                 await roomService.startGame(room.id, firstQuestionId);
                 onStartGame(room.id);
                 } catch (e) {
