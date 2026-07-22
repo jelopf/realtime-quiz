@@ -210,6 +210,11 @@ export default function App() {
                 setActiveRoom(room);
                 setActiveTab('host_lobby');
               }}
+              onViewHistoryRoom={(room, player, isHost) => {
+                setActiveRoom(room);
+                setCurrentPlayer(isHost ? null : player);
+                setActiveTab('leaderboard');
+              }}
             />
           ))}
 

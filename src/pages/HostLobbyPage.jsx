@@ -28,6 +28,15 @@ export default function HostLobbyPage({ room, onStartGame, onCancel }) {
       }
     );
 
+    const participantsInterval = setInterval(async () => {
+      try {
+        const freshList = await roomService.getParticipants(room.id);
+        setParticipants(freshList);
+      } catch (err) {
+        console.error('Ошибка периодического обновления участников:', err);
+      }
+    }, 2000);
+
     const handleBeforeUnload = () => {
       sessionStorage.setItem('host_reloading', 'true');
     };
@@ -40,6 +49,7 @@ export default function HostLobbyPage({ room, onStartGame, onCancel }) {
     };
 
     sessionStorage.removeItem('host_reloading');
+    clearInterval(participantsInterval);
 
     window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('pagehide', handleUnload);

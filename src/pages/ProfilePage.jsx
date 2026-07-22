@@ -2,9 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../supabaseClient';
 import { roomService } from '../services/roomService';
 
-export default function ProfilePage({ user, onOpenAuth, setActiveTab, onRoomCreated }) {
+export default function ProfilePage({ user, onOpenAuth, setActiveTab, onRoomCreated, onViewHistoryRoom }) {
   const [myQuizzes, setMyQuizzes] = useState([]);
+  const [gameHistory, setGameHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(true);
 
   useEffect(() => {
     if (!user) return;
@@ -27,7 +29,71 @@ export default function ProfilePage({ user, onOpenAuth, setActiveTab, onRoomCrea
       }
     }
 
+    async function fetchGameHistory() {
+      setHistoryLoading(true);
+      try {
+        const { data: createdQuizzes } = await supabase
+          .from('quizzes')
+          .select('id, title')
+          .eq('creator_id', user.id);
+
+        const quizMap = new Map((createdQuizzes || []).map((q) => [q.id, q.title]));
+        const quizIds = (createdQuizzes || []).map((q) => q.id);
+
+        let hostRooms = [];
+        if (quizIds.length > 0) {
+          const { data: hRooms } = await supabase
+            .from('rooms')
+            .select('*')
+            .in('quiz_id', quizIds)
+            .eq('status', 'finished')
+            .order('created_at', { ascending: false });
+
+          hostRooms = (hRooms || []).map((r) => ({
+            room: r,
+            role: 'host',
+            quizTitle: quizMap.get(r.quiz_id) || 'Квиз',
+            player: null,
+          }));
+        }
+
+        const { data: participantRecords } = await supabase
+          .from('participants')
+          .select('*, rooms(*, quizzes(title))')
+          .eq('user_id', user.id);
+
+        const playerRooms = (participantRecords || [])
+          .filter((p) => p.rooms && p.rooms.status === 'finished')
+          .map((p) => ({
+            room: p.rooms,
+            role: 'player',
+            quizTitle: p.rooms.quizzes?.title || 'Квиз',
+            player: p,
+          }));
+
+        const combinedMap = new Map();
+
+        [...hostRooms, ...playerRooms].forEach((item) => {
+          const key = `${item.room.id}_${item.role}`;
+          if (!combinedMap.has(key)) {
+            combinedMap.set(key, item);
+          }
+        });
+
+        const sortedHistory = Array.from(combinedMap.values()).sort(
+          (a, b) => new Date(b.room.created_at) - new Date(a.room.created_at)
+        );
+
+        setGameHistory(sortedHistory);
+      } catch (err) {
+        console.error('Ошибка при загрузке истории игр:', err);
+      } finally {
+        setHistoryLoading(false);
+      }
+    }
+
     fetchMyQuizzes();
+    fetchGameHistory();
   }, [user]);
 
   if (!user) {
@@ -89,9 +155,9 @@ export default function ProfilePage({ user, onOpenAuth, setActiveTab, onRoomCrea
         </button>
       </div>
 
-      {/* Мои квизы и История */}
+      {/* Мои квизы и история */}
       <div className="grid md:grid-cols-2 gap-6">
-        {/* Секция: Мои квизы */}
+        {/* Мои квизы */}
         <div className="bg-white border border-[#E1E3E6] rounded-2xl p-6 flex flex-col justify-between shadow-xs">
           <div>
             <div className="flex items-center justify-between mb-4">
@@ -149,12 +215,56 @@ export default function ProfilePage({ user, onOpenAuth, setActiveTab, onRoomCrea
           </div>
         </div>
 
-        {/* Секция: История игр */}
-        <div className="bg-white border border-[#E1E3E6] rounded-2xl p-6 shadow-xs">
-          <h2 className="font-bold text-lg text-[#000000] mb-2">История игр</h2>
-          <p className="text-sm text-[#818C99]">
-            Здесь будет отображаться статистика сыгранных комнат и результаты участников.
-          </p>
+        {/* История игр */}
+        <div className="bg-white border border-[#E1E3E6] rounded-2xl p-6 shadow-xs flex flex-col justify-between">
+          <div>
+            <h2 className="font-bold text-lg text-[#000000] mb-4">История игр</h2>
+
+            {historyLoading ? (
+              <p className="text-sm text-[#818C99]">Загрузка истории...</p>
+            ) : gameHistory.length === 0 ? (
+              <p className="text-sm text-[#818C99]">
+                Вы ещё не проводили и не проходили ни одной игры.
+              </p>
+            ) : (
+              <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                {gameHistory.map((item) => {
+                  const formattedDate = new Date(item.room.created_at).toLocaleDateString('ru-RU', {
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+
+                  return (
+                    <div
+                      key={`${item.room.id}_${item.role}`}
+                      onClick={() => onViewHistoryRoom && onViewHistoryRoom(item.room, item.player, item.role === 'host')}
+                      className="p-3.5 bg-[#F5F5F7] hover:bg-[#EBF3FC] border border-[#E1E3E6] hover:border-[#0077FF] rounded-xl flex items-center justify-between gap-3 cursor-pointer transition-all"
+                    >
+                      <div className="overflow-hidden">
+                        <h3 className="font-semibold text-sm text-[#000000] truncate">
+                          {item.quizTitle}
+                        </h3>
+                        <p className="text-xs text-[#818C99] truncate mt-0.5">
+                          {formattedDate}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-xs px-2.5 py-1 rounded-lg font-medium shrink-0 ${
+                          item.role === 'host'
+                            ? 'bg-[#E5F2FF] text-[#0077FF]'
+                            : 'bg-green-50 text-green-700'
+                        }`}
+                      >
+                        {item.role === 'host' ? 'Хост' : 'Игрок'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

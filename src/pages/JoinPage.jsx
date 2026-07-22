@@ -31,8 +31,8 @@ export default function JoinPage({ user, onOpenAuth, onJoinedRoom }) {
         return;
       }
 
-      if (room.status === 'finished') {
-        setError('Эта игра уже завершена!');
+      if (room.status !== 'waiting') {
+        setError('К этой комнате сейчас нельзя присоединиться!');
         setLoading(false);
         return;
       }
@@ -42,6 +42,7 @@ export default function JoinPage({ user, onOpenAuth, onJoinedRoom }) {
         .insert([
           {
             room_id: room.id,
+            user_id: user?.id || null,
             nickname: nickname.trim(),
             score: 0,
           },
