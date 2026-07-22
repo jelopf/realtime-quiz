@@ -6,9 +6,10 @@ import { useGameTimer } from '../hooks/useGameTimer';
 export default function PlayerGamePage({ room, player, onGameFinished }) {
   const [questions, setQuestions] = useState([]);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  
+
   const [selectedAnswers, setSelectedAnswers] = useState([]);
   const [hasSubmitted, setHasSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [endsAt, setEndsAt] = useState(room?.question_active_until || null);
   const [loading, setLoading] = useState(true);
 
@@ -23,11 +24,16 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
 
         const { data: currentRoom } = await supabase
           .from('rooms')
-          .select('current_question_id, question_active_until')
+          .select('status, current_question_id, question_active_until')
           .eq('id', room.id)
           .single();
 
         if (currentRoom) {
+          if (currentRoom.status === 'finished') {
+            onGameFinished?.();
+            return;
+          }
+
           if (currentRoom.question_active_until) {
             setEndsAt(currentRoom.question_active_until);
           }
@@ -44,7 +50,7 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
     }
 
     loadInitialData();
-  }, [room.id, room.quiz_id]);
+  }, [room.id, room.quiz_id, onGameFinished]);
 
   useEffect(() => {
     if (!room?.id) return;
@@ -73,11 +79,15 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
 
           if (updatedRoom.current_question_id) {
             setQuestions((prevQuestions) => {
-              const idx = prevQuestions.findIndex((q) => q.id === updatedRoom.current_question_id);
-              if (idx !== -1) {
-                setCurrentQuestionIndex(idx);
-                setSelectedAnswers([]);
-                setHasSubmitted(false);
+              if (prevQuestions.length > 0) {
+                const idx = prevQuestions.findIndex(
+                  (q) => q.id === updatedRoom.current_question_id
+                );
+                if (idx !== -1) {
+                  setCurrentQuestionIndex(idx);
+                  setSelectedAnswers([]);
+                  setHasSubmitted(false);
+                }
               }
               return prevQuestions;
             });
@@ -146,20 +156,29 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
   };
 
   const handleSubmit = async () => {
-    if (selectedAnswers.length === 0 || hasSubmitted || timeLeft === 0) return;
-    setHasSubmitted(true);
+    if (hasSubmitted || isSubmitting || !currentQuestion?.id) return;
+
+    setIsSubmitting(true);
 
     try {
-      await supabase.from('answers').insert({
+      const { error } = await supabase.from('answers').insert({
         room_id: room.id,
         participant_id: player.id,
         question_id: currentQuestion.id,
         selected_options: selectedAnswers,
         is_correct: false,
+        points_earned: 0,
       });
+
+      if (error) {
+        throw error;
+      }
+
+      setHasSubmitted(true);
     } catch (err) {
       console.error('Ошибка сохранения ответа:', err);
-      setHasSubmitted(false);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -167,11 +186,15 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
     <div className="flex-1 max-w-3xl w-full mx-auto p-4 md:p-6 flex flex-col justify-between space-y-6">
       <div className="space-y-4">
         <div className="flex justify-between items-center text-sm font-medium text-[#818C99]">
-          <span>Вопрос {currentQuestionIndex + 1} из {questions.length}</span>
-          
-          <div className={`px-3 py-1 rounded-full font-bold text-xs flex items-center space-x-1 ${
-            timeLeft <= 5 ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-blue-50 text-[#0077FF]'
-          }`}>
+          <span>
+            Вопрос {currentQuestionIndex + 1} из {questions.length}
+          </span>
+
+          <div
+            className={`px-3 py-1 rounded-full font-bold text-xs flex items-center space-x-1 ${
+              timeLeft <= 5 ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-blue-50 text-[#0077FF]'
+            }`}
+          >
             <span>{timeLeft} сек</span>
           </div>
 
@@ -213,13 +236,15 @@ export default function PlayerGamePage({ room, player, onGameFinished }) {
                 isSelected
                   ? 'bg-[#0077FF] text-white border-[#0077FF] shadow-xs'
                   : 'bg-white text-[#000000] border-[#E1E3E6] hover:border-[#0077FF]'
-              } ${(hasSubmitted || timeLeft === 0) ? 'opacity-80 cursor-not-allowed' : ''}`}
+              } ${hasSubmitted || timeLeft === 0 ? 'opacity-80 cursor-not-allowed' : ''}`}
             >
               <span>{optionText}</span>
               {isMultiple && (
-                <span className={`w-5 h-5 rounded border flex items-center justify-center text-xs ${
-                  isSelected ? 'bg-white text-[#0077FF] font-bold' : 'border-gray-300'
-                }`}>
+                <span
+                  className={`w-5 h-5 rounded border flex items-center justify-center text-xs ${
+                    isSelected ? 'bg-white text-[#0077FF] font-bold' : 'border-gray-300'
+                  }`}
+                >
                   {isSelected ? '✓' : ''}
                 </span>
               )}

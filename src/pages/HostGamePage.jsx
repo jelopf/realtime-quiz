@@ -32,11 +32,11 @@ export default function HostGamePage({ room, onFinishGame }) {
         setCurrentQuestionIndex(currentIdx);
 
         const q = qData[currentIdx];
-        
+
         if (!room.question_active_until && q) {
           const duration = q.duration_seconds || 30;
           const initialEndsAt = new Date(Date.now() + duration * 1000).toISOString();
-          
+
           setEndsAt(initialEndsAt);
 
           await supabase
@@ -44,6 +44,7 @@ export default function HostGamePage({ room, onFinishGame }) {
             .update({
               current_question_id: q.id,
               question_active_until: initialEndsAt,
+              status: 'playing',
             })
             .eq('id', room.id);
         } else {
@@ -65,11 +66,20 @@ export default function HostGamePage({ room, onFinishGame }) {
     if (isSwitchingRef.current) return;
     isSwitchingRef.current = true;
 
-    const isLast = currentQuestionIndex === questions.length - 1;
+    const isLast = currentQuestionIndex >= questions.length - 1;
 
     if (isLast) {
-      await supabase.from('rooms').update({ status: 'finished' }).eq('id', room.id);
-      onFinishGame?.();
+      try {
+        await supabase
+          .from('rooms')
+          .update({ status: 'finished' })
+          .eq('id', room.id);
+
+        onFinishGame?.();
+      } catch (err) {
+        console.error('Ошибка при завершении игры:', err);
+        isSwitchingRef.current = false;
+      }
       return;
     }
 
@@ -139,7 +149,7 @@ export default function HostGamePage({ room, onFinishGame }) {
       }, 1000);
       return () => clearTimeout(timer);
     }
-  }, [answersCount, participants.length, timeLeft, loading, endsAt]);
+  }, [answersCount, participants.length, timeLeft, loading, endsAt, currentQuestionIndex, questions.length]);
 
   if (loading) {
     return (
@@ -156,15 +166,29 @@ export default function HostGamePage({ room, onFinishGame }) {
     <div className="flex-1 max-w-3xl w-full mx-auto p-4 md:p-6 flex flex-col justify-between space-y-6">
       <div className="space-y-4">
         <div className="flex justify-between items-center text-sm font-medium text-[#818C99]">
-          <span>Вопрос {currentQuestionIndex + 1} из {questions.length}</span>
-          
-          <div className={`px-3 py-1 rounded-full font-bold text-xs flex items-center space-x-1 ${
-            timeLeft <= 5 ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-blue-50 text-[#0077FF]'
-          }`}>
+          <span>
+            Вопрос {currentQuestionIndex + 1} из {questions.length}
+          </span>
+
+          <div
+            className={`px-3 py-1 rounded-full font-bold text-xs flex items-center space-x-1 ${
+              timeLeft <= 5 ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-blue-50 text-[#0077FF]'
+            }`}
+          >
             <span>{timeLeft} сек</span>
           </div>
 
-          <span>Ответили: {answersCount} / {participants.length}</span>
+          <div className="flex items-center space-x-3">
+            <span>
+              Ответили: {answersCount} / {participants.length}
+            </span>
+            <button
+              onClick={handleNextOrFinish}
+              className="bg-red-50 text-red-600 hover:bg-red-100 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Завершить
+            </button>
+          </div>
         </div>
 
         <div className="bg-white border border-[#E1E3E6] rounded-2xl p-6 shadow-xs text-center space-y-4">
